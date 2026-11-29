@@ -36,3 +36,14 @@ canvas {
   font-size: 20px;
   cursor: pointer;
 }
+
+#control-instructions {
+  position: absolute;
+  bottom: 3%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  color: #fff;
+  font-size: 14px;
+  white-space: nowrap;
+}
