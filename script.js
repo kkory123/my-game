@@ -46,8 +46,8 @@ let showHitbox = showDebug;
 */
 
 function getStageObstacleSpeeds(stage) {
-  // 기존 증가 공식에서 2를 빼되, 낮은 스테이지에서 증가량이 음수가 되지 않게 합니다.
-  const stageSpeedIncrease = Math.max(0, ((stage - 1) * stage) / 2 - 2);
+  // Stage 1 기준 속도에서 스테이지마다 최저·최고 속도를 0.5씩 올립니다.
+  const stageSpeedIncrease = (stage - 1) * 0.5;
   const speedAdjustment = -6.5 + stageSpeedIncrease;
   return {
     minSpeed: obstacleMinSpeed + speedAdjustment,
@@ -193,54 +193,83 @@ const obstacleLanes = [
 let obstacles = [];
 
 function getLaneObstacleLayout(stage) {
-  const minGap = 2 * obstacleWidth;
-  const safeGap = 3 * obstacleWidth;
-  // 이동 경로는 오른쪽 경계에서 왼쪽으로 완전히 빠진 뒤 다시 오른쪽에 놓이는 길이입니다.
-  const pathLength = canvas.width + obstacleWidth;
-  // 한 개 이상의 3대 길이 틈과 나머지 최소 간격을 확보할 수 있는 최대 대수입니다.
+  const minGap = 3 * obstacleWidth;
+  const maxGap = 5 * obstacleWidth;
+  // 모든 차량이 레인 안에 함께 들어와도 최소 간격을 유지할 수 있는 대수로 제한합니다.
   const maxVehicleCount = Math.max(
     1,
-    Math.floor((pathLength - safeGap + minGap) / (obstacleWidth + minGap)),
+    Math.floor((canvas.width + minGap) / (obstacleWidth + minGap)),
   );
   const vehicleCount = Math.min(Math.max(1, Math.floor(stage)), maxVehicleCount);
-  const totalGapSpace = pathLength - vehicleCount * obstacleWidth;
-  const maxGap = totalGapSpace - (vehicleCount - 1) * minGap;
-  const balancedOtherGap =
-    vehicleCount === 1
-      ? totalGapSpace
-      : (totalGapSpace - safeGap) / (vehicleCount - 1);
-  const otherGap = Math.min(maxGap, Math.max(minGap, balancedOtherGap));
 
-  // 첫 틈은 항상 3대 길이로 남기고, 나머지 틈에 남은 공간을 균등 배분합니다.
-  // 최대 대수도 이 간격들이 2대 길이(minGap) 아래로 내려가지 않는 범위에서만 허용합니다.
-  const gaps =
-    vehicleCount === 1
-      ? [otherGap]
-      : [safeGap, ...Array(vehicleCount - 1).fill(otherGap)];
-
-  return { vehicleCount, minGap, maxGap, gaps };
+  return { vehicleCount, minGap, maxGap };
 }
 
 function createStageObstacles(stage) {
-  const { vehicleCount, gaps } = getLaneObstacleLayout(stage);
+  const { vehicleCount, minGap, maxGap } = getLaneObstacleLayout(stage);
+  // 서로 다른 진입 오프셋을 섞어 스테이지 시작 때 레인들이 일렬로 보이지 않게 합니다.
+  const laneStartOffsets = obstacleLanes.map(
+    (_, laneIndex) => laneIndex * obstacleWidth * 0.8,
+  );
+  for (let index = laneStartOffsets.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(Math.random() * (index + 1));
+    [laneStartOffsets[index], laneStartOffsets[swapIndex]] = [
+      laneStartOffsets[swapIndex],
+      laneStartOffsets[index],
+    ];
+  }
+
   return obstacleLanes.flatMap(({ lane }, laneIndex) => {
     const speedRatio = laneIndex / (obstacleLanes.length - 1);
-    let x = 0;
+    const laneStartOffset = laneStartOffsets[laneIndex];
+    let x = canvas.width + laneStartOffset;
 
     return Array.from({ length: vehicleCount }, (_, vehicleIndex) => {
+      const gapStep = (laneIndex + vehicleIndex + stage) % 3;
+      const gap = minGap + (gapStep / 2) * (maxGap - minGap);
       const obstacle = {
         x,
         initialX: x,
         lane,
+        laneStartOffset,
+        active: true,
         speedRatio,
         speed: 0,
         initialSpeed: 0,
       };
       applyObstacleSpeed(obstacle, stage, undefined, speedRatio);
       obstacle.initialSpeed = obstacle.speed;
-      x += obstacleWidth + gaps[vehicleIndex];
+      x += obstacleWidth + gap;
       return obstacle;
     });
+  });
+}
+
+function tryRespawnObstacles() {
+  const { minGap, maxGap } = getLaneObstacleLayout(currentStage);
+
+  obstacleLanes.forEach(({ lane }) => {
+    const laneObstacles = obstacles.filter((obstacle) => obstacle.lane === lane);
+    const waitingObstacle = laneObstacles.find((obstacle) => !obstacle.active);
+    if (!waitingObstacle) {
+      return;
+    }
+
+    const activeObstacles = laneObstacles.filter((obstacle) => obstacle.active);
+    const spawnX = canvas.width + waitingObstacle.laneStartOffset;
+    if (activeObstacles.length > 0) {
+      const rightmostObstacle = activeObstacles.reduce((rightmost, obstacle) =>
+        obstacle.x > rightmost.x ? obstacle : rightmost,
+      );
+      const gap = spawnX - (rightmostObstacle.x + obstacleWidth);
+      // 화면 가장자리에서 간격 범위에 들어왔을 때만 대기 차량을 투입합니다.
+      if (gap < minGap || gap > maxGap) {
+        return;
+      }
+    }
+
+    waitingObstacle.x = spawnX;
+    waitingObstacle.active = true;
   });
 }
 
@@ -358,15 +387,15 @@ function drawScene(deltaTime) {
     playerOffsetY = playerY - initialPlayerY;
 
     obstacles.forEach((obstacle) => {
+      if (!obstacle.active) {
+        return;
+      }
       obstacle.x -= obstacle.speed;
       if (obstacle.x + obstacleWidth <= 0) {
-        // 같은 레인의 차들은 같은 속도와 주기 길이로 움직여 추월하거나 간격이 바뀌지 않습니다.
-        while (obstacle.x + obstacleWidth <= 0) {
-          obstacle.x += canvas.width + obstacleWidth;
-        }
-        applyObstacleSpeed(obstacle, currentStage, undefined, obstacle.speedRatio);
+        obstacle.active = false;
       }
     });
+    tryRespawnObstacles();
 
     // 플레이어와 장애물의 사각형이 겹치는지 확인합니다.
     const playerHitbox = {
@@ -375,13 +404,15 @@ function drawScene(deltaTime) {
       width: playerSize,
       height: playerSize,
     };
-    const isColliding = obstacles.some((obstacle) =>
-      checkCollision(playerHitbox, {
-        x: obstacle.x,
-        y: (obstacle.lane - 0.5) * roadHeight - obstacleHeight / 2,
-        width: obstacleWidth,
-        height: obstacleHeight,
-      }),
+    const isColliding = obstacles.some(
+      (obstacle) =>
+        obstacle.active &&
+        checkCollision(playerHitbox, {
+          x: obstacle.x,
+          y: (obstacle.lane - 0.5) * roadHeight - obstacleHeight / 2,
+          width: obstacleWidth,
+          height: obstacleHeight,
+        }),
     );
     if (isColliding && !wasColliding) {
       console.log("충돌!");
@@ -453,9 +484,12 @@ function drawScene(deltaTime) {
   ctx.fillRect(destinationX, destinationY, destinationSize, destinationSize);
   ctx.globalAlpha = 1;
 
-  // 설정한 여섯 위치에 빨간색 장애물을 하나씩 그립니다.
+  // 각 레인에서 현재 활성화된 차량만 그립니다.
   ctx.fillStyle = "red";
   obstacles.forEach((obstacle) => {
+    if (!obstacle.active) {
+      return;
+    }
     const obstacleY = (obstacle.lane - 0.5) * roadHeight - obstacleHeight / 2;
     if (carRedImageLoaded) {
       ctx.save();
