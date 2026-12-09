@@ -98,6 +98,17 @@ let isMuted = false;
 let hitSoundAvailable = true;
 let wasColliding = false;
 
+function clearKeys() {
+  Object.keys(keys).forEach((key) => {
+    keys[key] = false;
+  });
+}
+
+function resetPlayerPosition() {
+  playerOffsetX = 0;
+  playerOffsetY = 0;
+}
+
 function handleHitSoundError(error) {
   if (!hitSoundAvailable) {
     return;
@@ -156,16 +167,12 @@ window.addEventListener("keydown", (event) => {
       gameState = pausedFromState;
       pausedFromState = null;
       previousFrameTime = 0;
-      Object.keys(keys).forEach((key) => {
-        keys[key] = false;
-      });
+      clearKeys();
     } else if (["stageStart", "playing", "stageClear"].includes(gameState)) {
       pausedFromState = gameState;
       gameState = "paused";
       previousFrameTime = 0;
-      Object.keys(keys).forEach((key) => {
-        keys[key] = false;
-      });
+      clearKeys();
     }
     return;
   }
@@ -229,16 +236,12 @@ function createStageObstacles(stage) {
       const gap = minGap + (gapStep / 2) * (maxGap - minGap);
       const obstacle = {
         x,
-        initialX: x,
         lane,
         laneStartOffset,
         active: true,
-        speedRatio,
         speed: 0,
-        initialSpeed: 0,
       };
       applyObstacleSpeed(obstacle, stage, undefined, speedRatio);
-      obstacle.initialSpeed = obstacle.speed;
       x += obstacleWidth + gap;
       return obstacle;
     });
@@ -273,35 +276,30 @@ function tryRespawnObstacles() {
   });
 }
 
-// 플레이어와 장애물의 위치 및 속도를 초기 상태로 되돌립니다.
-function resetGame() {
-  currentStage = 1;
-  playerOffsetX = 0;
-  playerOffsetY = 0;
-  previousFrameTime = 0;
+function initializeStage(resetPausedState) {
   lives = startingLives;
   wasColliding = false;
-  pausedFromState = null;
-  Object.keys(keys).forEach((key) => {
-    keys[key] = false;
-  });
+  if (resetPausedState) {
+    pausedFromState = null;
+  }
+  clearKeys();
   obstacles = createStageObstacles(currentStage);
   stageTimerRemaining = stageStartDuration;
   gameState = "stageStart";
 }
 
+// 새 게임 상태를 초기화하고 첫 스테이지를 시작합니다.
+function resetGame() {
+  currentStage = 1;
+  resetPlayerPosition();
+  previousFrameTime = 0;
+  initializeStage(true);
+}
+
 function startNextStage() {
   currentStage += 1;
-  playerOffsetX = 0;
-  playerOffsetY = 0;
-  lives = startingLives;
-  wasColliding = false;
-  Object.keys(keys).forEach((key) => {
-    keys[key] = false;
-  });
-  obstacles = createStageObstacles(currentStage);
-  stageTimerRemaining = stageStartDuration;
-  gameState = "stageStart";
+  resetPlayerPosition();
+  initializeStage(false);
 }
 
 function drawBackground(context, targetCanvas) {
@@ -341,7 +339,7 @@ function drawBackground(context, targetCanvas) {
   }
 }
 
-function drawScene(deltaTime) {
+function updateGame(deltaTime) {
   const stateAtFrameStart = gameState;
   if (stateAtFrameStart === "stageStart") {
     stageTimerRemaining -= deltaTime;
@@ -439,12 +437,47 @@ function drawScene(deltaTime) {
     ) {
       gameState = "stageClear";
       stageTimerRemaining = stageClearDuration;
-      Object.keys(keys).forEach((key) => {
-        keys[key] = false;
-      });
+      clearKeys();
     }
   }
 
+  return { roadHeight, destinationX, destinationY, playerX, playerY };
+}
+
+function drawCenteredText(context, text, y, font) {
+  context.fillStyle = "white";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.font = font;
+  context.fillText(text, canvas.width / 2, y);
+}
+
+function drawStageOverlay() {
+  ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const bannerText =
+    gameState === "stageStart"
+      ? `Stage ${currentStage}`
+      : gameState === "stageClear"
+        ? "Stage Clear"
+        : "Paused";
+  drawCenteredText(ctx, bannerText, canvas.height / 2, "bold 48px sans-serif");
+  ctx.textAlign = "start";
+  ctx.textBaseline = "alphabetic";
+}
+
+function drawGameOverOverlay() {
+  ctx.fillStyle = "rgba(255, 0, 0, 0.18)";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  drawCenteredText(ctx, "GAME OVER", canvas.height / 2 - 20, "bold 48px sans-serif");
+  drawCenteredText(ctx, "R 키를 눌러 다시 시작", canvas.height / 2 + 28, "20px sans-serif");
+  ctx.textAlign = "start";
+  ctx.textBaseline = "alphabetic";
+}
+
+function drawGameScene({ roadHeight, destinationX, destinationY, playerX, playerY }) {
   drawBackground(ctx, canvas);
 
   // 화면 왼쪽 위에 남은 목숨을 흰 글씨로 표시합니다.
@@ -521,40 +554,18 @@ function drawScene(deltaTime) {
     gameState === "stageClear" ||
     gameState === "paused"
   ) {
-    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = "white";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.font = "bold 48px sans-serif";
-    const bannerText =
-      gameState === "stageStart"
-        ? `Stage ${currentStage}`
-        : gameState === "stageClear"
-          ? "Stage Clear"
-          : "Paused";
-    ctx.fillText(bannerText, canvas.width / 2, canvas.height / 2);
-    ctx.textAlign = "start";
-    ctx.textBaseline = "alphabetic";
+    drawStageOverlay();
   }
 
   // 게임 오버 상태에서도 화면은 계속 그리되 게임 오버 안내를 표시합니다.
   if (gameState === "gameover") {
-    // 캔버스 전체에 옅은 빨간색 반투명 레이어를 덮습니다.
-    ctx.fillStyle = "rgba(255, 0, 0, 0.18)";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // 게임 오버 문구를 레이어 위에 표시합니다.
-    ctx.fillStyle = "white";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.font = "bold 48px sans-serif";
-    ctx.fillText("GAME OVER", canvas.width / 2, canvas.height / 2 - 20);
-    ctx.font = "20px sans-serif";
-    ctx.fillText("R 키를 눌러 다시 시작", canvas.width / 2, canvas.height / 2 + 28);
-    ctx.textAlign = "start";
-    ctx.textBaseline = "alphabetic";
+    drawGameOverOverlay();
   }
+}
+
+function drawScene(deltaTime) {
+  const scene = updateGame(deltaTime);
+  drawGameScene(scene);
 }
 
 function drawLobby() {
