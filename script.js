@@ -180,30 +180,68 @@ window.addEventListener("keyup", (event) => {
   keys[event.code] = false;
 });
 
-// 각 장애물의 가로 위치와 레인 번호를 정합니다.
+// 장애물이 달리는 여섯 레인의 번호와 레인별 속도 비율을 정합니다.
 const obstacleLanes = [
-  { x: 100, lane: 2 },
-  { x: 250, lane: 3 },
-  { x: 400, lane: 4 },
-  { x: 550, lane: 5 },
-  { x: 650, lane: 6 },
-  { x: 300, lane: 7 },
+  { lane: 2 },
+  { lane: 3 },
+  { lane: 4 },
+  { lane: 5 },
+  { lane: 6 },
+  { lane: 7 },
 ];
-// 2/8~7/8에 해당하는 여섯 레인의 중앙에 장애물을 배치합니다.
-const obstacles = [
-  ...obstacleLanes.map(({ x, lane }, index) => ({
-    x,
-    initialX: x,
-    lane,
-    speedRatio: index / (obstacleLanes.length - 1),
-    speed:
-      obstacleMinSpeed +
-      (index * (obstacleMaxSpeed - obstacleMinSpeed)) / (obstacleLanes.length - 1),
-    initialSpeed:
-      obstacleMinSpeed +
-      (index * (obstacleMaxSpeed - obstacleMinSpeed)) / (obstacleLanes.length - 1),
-  })),
-];
+let obstacles = [];
+
+function getLaneObstacleLayout(stage) {
+  const minGap = 2 * obstacleWidth;
+  const safeGap = 3 * obstacleWidth;
+  // 이동 경로는 오른쪽 경계에서 왼쪽으로 완전히 빠진 뒤 다시 오른쪽에 놓이는 길이입니다.
+  const pathLength = canvas.width + obstacleWidth;
+  // 한 개 이상의 3대 길이 틈과 나머지 최소 간격을 확보할 수 있는 최대 대수입니다.
+  const maxVehicleCount = Math.max(
+    1,
+    Math.floor((pathLength - safeGap + minGap) / (obstacleWidth + minGap)),
+  );
+  const vehicleCount = Math.min(Math.max(1, Math.floor(stage)), maxVehicleCount);
+  const totalGapSpace = pathLength - vehicleCount * obstacleWidth;
+  const maxGap = totalGapSpace - (vehicleCount - 1) * minGap;
+  const balancedOtherGap =
+    vehicleCount === 1
+      ? totalGapSpace
+      : (totalGapSpace - safeGap) / (vehicleCount - 1);
+  const otherGap = Math.min(maxGap, Math.max(minGap, balancedOtherGap));
+
+  // 첫 틈은 항상 3대 길이로 남기고, 나머지 틈에 남은 공간을 균등 배분합니다.
+  // 최대 대수도 이 간격들이 2대 길이(minGap) 아래로 내려가지 않는 범위에서만 허용합니다.
+  const gaps =
+    vehicleCount === 1
+      ? [otherGap]
+      : [safeGap, ...Array(vehicleCount - 1).fill(otherGap)];
+
+  return { vehicleCount, minGap, maxGap, gaps };
+}
+
+function createStageObstacles(stage) {
+  const { vehicleCount, gaps } = getLaneObstacleLayout(stage);
+  return obstacleLanes.flatMap(({ lane }, laneIndex) => {
+    const speedRatio = laneIndex / (obstacleLanes.length - 1);
+    let x = 0;
+
+    return Array.from({ length: vehicleCount }, (_, vehicleIndex) => {
+      const obstacle = {
+        x,
+        initialX: x,
+        lane,
+        speedRatio,
+        speed: 0,
+        initialSpeed: 0,
+      };
+      applyObstacleSpeed(obstacle, stage, undefined, speedRatio);
+      obstacle.initialSpeed = obstacle.speed;
+      x += obstacleWidth + gaps[vehicleIndex];
+      return obstacle;
+    });
+  });
+}
 
 // 플레이어와 장애물의 위치 및 속도를 초기 상태로 되돌립니다.
 function resetGame() {
@@ -217,11 +255,7 @@ function resetGame() {
   Object.keys(keys).forEach((key) => {
     keys[key] = false;
   });
-  obstacles.forEach((obstacle) => {
-    obstacle.x = obstacle.initialX;
-    applyObstacleSpeed(obstacle, currentStage, undefined, obstacle.speedRatio);
-    obstacle.initialSpeed = obstacle.speed;
-  });
+  obstacles = createStageObstacles(currentStage);
   stageTimerRemaining = stageStartDuration;
   gameState = "stageStart";
 }
@@ -235,11 +269,7 @@ function startNextStage() {
   Object.keys(keys).forEach((key) => {
     keys[key] = false;
   });
-  obstacles.forEach((obstacle) => {
-    obstacle.x = obstacle.initialX;
-    applyObstacleSpeed(obstacle, currentStage, undefined, obstacle.speedRatio);
-    obstacle.initialSpeed = obstacle.speed;
-  });
+  obstacles = createStageObstacles(currentStage);
   stageTimerRemaining = stageStartDuration;
   gameState = "stageStart";
 }
@@ -329,8 +359,11 @@ function drawScene(deltaTime) {
     obstacles.forEach((obstacle) => {
       obstacle.x -= obstacle.speed;
       if (obstacle.x + obstacleWidth <= 0) {
-        obstacle.x = canvas.width;
-        applyObstacleSpeed(obstacle, currentStage, obstacle.speed);
+        // 같은 레인의 차들은 같은 속도와 주기 길이로 움직여 추월하거나 간격이 바뀌지 않습니다.
+        while (obstacle.x + obstacleWidth <= 0) {
+          obstacle.x += canvas.width + obstacleWidth;
+        }
+        applyObstacleSpeed(obstacle, currentStage, undefined, obstacle.speedRatio);
       }
     });
 
