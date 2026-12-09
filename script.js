@@ -46,7 +46,8 @@ let showHitbox = showDebug;
 */
 
 function getStageObstacleSpeeds(stage) {
-  const stageSpeedIncrease = ((stage - 1) * stage) / 2;
+  // 기존 증가 공식에서 2를 빼되, 낮은 스테이지에서 증가량이 음수가 되지 않게 합니다.
+  const stageSpeedIncrease = Math.max(0, ((stage - 1) * stage) / 2 - 2);
   const speedAdjustment = -6.5 + stageSpeedIncrease;
   return {
     minSpeed: obstacleMinSpeed + speedAdjustment,
