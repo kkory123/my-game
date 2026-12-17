@@ -20,6 +20,24 @@ carRedImage.addEventListener("error", () => {
   console.error("장애물 이미지(img/car_red.png)를 불러오지 못했습니다.");
 });
 carRedImage.src = "img/car_red.png";
+const carBlueImage = new Image();
+let carBlueImageLoaded = false;
+carBlueImage.addEventListener("load", () => {
+  carBlueImageLoaded = true;
+});
+carBlueImage.addEventListener("error", () => {
+  console.error("플레이어 이미지(img/car_blue_1.png)를 불러오지 못했습니다.");
+});
+carBlueImage.src = "img/car_blue_1.png";
+const flagImage = new Image();
+let flagImageLoaded = false;
+flagImage.addEventListener("load", () => {
+  flagImageLoaded = true;
+});
+flagImage.addEventListener("error", () => {
+  console.error("도착지 이미지(img/flag.png)를 불러오지 못했습니다.");
+});
+flagImage.src = "img/flag.png";
 const hitSound = new Audio("sound/hit.mp3");
 hitSound.preload = "auto";
 
@@ -29,9 +47,11 @@ const obstacleMaxSpeed = 10;
 const stageStartDuration = 1.2;
 const stageClearDuration = 1.2;
 
-// 장애물 크기 설정
+// 장애물은 이전 크기를 유지하고, 플레이어는 이미지 비율에 맞춰 크기를 조정합니다.
 const obstacleWidth = 42 * 1.2 * 1.2;
 const obstacleHeight = 28 * 1.2;
+const playerHeight = obstacleWidth;
+const playerWidth = (playerHeight * 71) / 131;
 
 // 디버그 정보와 빨간 테두리 히트박스를 표시할지 설정합니다.
 let showDebug = false;
@@ -66,7 +86,6 @@ function applyObstacleSpeed(obstacle, stage, previousSpeed, speedRatio) {
 }
 
 // 화면 크기에 맞춘 길과 사각형의 크기, 위치를 모아 둡니다.
-const playerSize = 32;
 const destinationSize = 32;
 const livesTextX = 12;
 const livesTextY = 28;
@@ -356,8 +375,8 @@ function updateGame(deltaTime) {
   const roadHeight = canvas.height / 8;
   const destinationX = (canvas.width - destinationSize) / 2;
   const destinationY = (roadHeight - destinationSize) / 2;
-  const initialPlayerX = (canvas.width - playerSize) / 2;
-  const initialPlayerY = (canvas.height - roadHeight) + (roadHeight - playerSize) / 2;
+  const initialPlayerX = (canvas.width - playerWidth) / 2;
+  const initialPlayerY = (canvas.height - roadHeight) + (roadHeight - playerHeight) / 2;
   let playerX = initialPlayerX + playerOffsetX;
   let playerY = initialPlayerY + playerOffsetY;
 
@@ -370,14 +389,14 @@ function updateGame(deltaTime) {
     playerX = Math.max(
       0,
       Math.min(
-        canvas.width - playerSize,
+        canvas.width - playerWidth,
         playerX + horizontalDirection * playerSpeed * deltaTime,
       ),
     );
     playerY = Math.max(
       0,
       Math.min(
-        canvas.height - playerSize,
+        canvas.height - playerHeight,
         playerY + verticalDirection * playerSpeed * deltaTime,
       ),
     );
@@ -399,8 +418,8 @@ function updateGame(deltaTime) {
     const playerHitbox = {
       x: playerX,
       y: playerY,
-      width: playerSize,
-      height: playerSize,
+      width: playerWidth,
+      height: playerHeight,
     };
     const isColliding = obstacles.some(
       (obstacle) =>
@@ -502,20 +521,23 @@ function drawGameScene({ roadHeight, destinationX, destinationY, playerX, player
     ctx.fillText(`적 수: ${obstacles.length}`, livesTextX, livesTextY + 42);
   }
 
-  // 화면 아래 가운데에 노란색 플레이어를 그립니다.
-  ctx.fillStyle = "yellow";
-  ctx.fillRect(playerX, playerY, playerSize, playerSize);
+  // 화면 아래 가운데에 파란색 플레이어 자동차를 그립니다.
+  if (carBlueImageLoaded) {
+    ctx.drawImage(carBlueImage, playerX, playerY, playerWidth, playerHeight);
+  } else {
+    ctx.fillStyle = "yellow";
+    ctx.fillRect(playerX, playerY, playerWidth, playerHeight);
+  }
   if (showHitbox) {
     ctx.strokeStyle = "red";
     ctx.lineWidth = 2;
-    ctx.strokeRect(playerX, playerY, playerSize, playerSize);
+    ctx.strokeRect(playerX, playerY, playerWidth, playerHeight);
   }
 
-  // 화면 위 가운데에 초록색 목적지를 그립니다.
-  ctx.fillStyle = "green";
-  ctx.globalAlpha = 0.5;
-  ctx.fillRect(destinationX, destinationY, destinationSize, destinationSize);
-  ctx.globalAlpha = 1;
+  // 화면 위 가운데에 도착 깃발을 그립니다.
+  if (flagImageLoaded) {
+    ctx.drawImage(flagImage, destinationX, destinationY, destinationSize, destinationSize);
+  }
 
   // 각 레인에서 현재 활성화된 차량만 그립니다.
   ctx.fillStyle = "red";

@@ -34,10 +34,11 @@
 ## 사용한 에셋
 | 파일 | 용도 | 출처 | 라이선스 |
 |---|---|---|---|
-| car_red.png, car_red_5 | 장애물 | https://kenney.nl/assets/racing-pack | CC0 |
+| car_red.png, car_red_5.png, car_blue_1.png | 장애물 | https://kenney.nl/assets/racing-pack | CC0 |
 | hit.mp3 | 충돌음 | https://pixabay.com/ko/sound-effects/search/%EC%B6%A9%EB%8F%8C%20%EC%86%8C%EB%A6%AC) | CC BY (작자: Dragon Studio) |
 | (도형으로 직접 제작) | 배경 | - | - |
 | 게임 로고 | Gemini | - | - |
+| flag.png | 도착지 | https://www.flaticon.com/kr/free-icon/flag_869171?term=%EA%B9%83%EB%B0%9C&page=1&position=2&origin=tag&related_id=869171 | megnific |
 
 ## 제작 과정
 10주 동안 매주 한 단계씩 쌓아 만들었습니다.
