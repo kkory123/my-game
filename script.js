@@ -101,12 +101,15 @@ const startingLives = 3;
 ++ 다소 느리므로 360으로 조정 / 26.11.23
 */
 const playerSpeed = 360;
+const playerTurnSpeed = Math.PI * 4;
 const maxFrameTime = 0.05;
 
 // 누르고 있는 키와 플레이어의 이동량을 기록합니다.
 const keys = {};
 let playerOffsetX = 0;
 let playerOffsetY = 0;
+let playerRotation = 0;
+let targetPlayerRotation = 0;
 let previousFrameTime = 0;
 let gameState = "lobby";
 let lives = startingLives;
@@ -126,6 +129,8 @@ function clearKeys() {
 function resetPlayerPosition() {
   playerOffsetX = 0;
   playerOffsetY = 0;
+  playerRotation = 0;
+  targetPlayerRotation = 0;
 }
 
 function handleHitSoundError(error) {
@@ -162,6 +167,32 @@ function checkCollision(rectA, rectB) {
     rectA.y < rectB.y + rectB.height &&
     rectA.y + rectA.height > rectB.y
   );
+}
+
+function getPlayerBounds(rotation) {
+  const cosine = Math.abs(Math.cos(rotation));
+  const sine = Math.abs(Math.sin(rotation));
+  return {
+    width: playerWidth * cosine + playerHeight * sine,
+    height: playerWidth * sine + playerHeight * cosine,
+  };
+}
+
+function updatePlayerRotation(horizontalDirection, verticalDirection, deltaTime) {
+  if (horizontalDirection !== 0 || verticalDirection !== 0) {
+    targetPlayerRotation =
+      Math.atan2(verticalDirection, horizontalDirection) + Math.PI / 2;
+  }
+
+  const angleDifference = Math.atan2(
+    Math.sin(targetPlayerRotation - playerRotation),
+    Math.cos(targetPlayerRotation - playerRotation),
+  );
+  const rotationStep = Math.min(
+    Math.abs(angleDifference),
+    playerTurnSpeed * deltaTime,
+  );
+  playerRotation += Math.sign(angleDifference) * rotationStep;
 }
 
 // 방향키와 스페이스바가 페이지를 스크롤하지 않도록 막습니다.
@@ -386,18 +417,22 @@ function updateGame(deltaTime) {
       (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0);
     const verticalDirection =
       (keys.ArrowDown || keys.KeyS ? 1 : 0) - (keys.ArrowUp || keys.KeyW ? 1 : 0);
+    updatePlayerRotation(horizontalDirection, verticalDirection, deltaTime);
+    const playerBounds = getPlayerBounds(playerRotation);
+    const playerCenterX = playerX + playerWidth / 2;
+    const playerCenterY = playerY + playerHeight / 2;
     playerX = Math.max(
-      0,
+      playerBounds.width / 2 - playerWidth / 2,
       Math.min(
-        canvas.width - playerWidth,
-        playerX + horizontalDirection * playerSpeed * deltaTime,
+        canvas.width - playerBounds.width / 2 - playerWidth / 2,
+        playerCenterX + horizontalDirection * playerSpeed * deltaTime - playerWidth / 2,
       ),
     );
     playerY = Math.max(
-      0,
+      playerBounds.height / 2 - playerHeight / 2,
       Math.min(
-        canvas.height - playerHeight,
-        playerY + verticalDirection * playerSpeed * deltaTime,
+        canvas.height - playerBounds.height / 2 - playerHeight / 2,
+        playerCenterY + verticalDirection * playerSpeed * deltaTime - playerHeight / 2,
       ),
     );
     playerOffsetX = playerX - initialPlayerX;
@@ -416,10 +451,10 @@ function updateGame(deltaTime) {
 
     // 플레이어와 장애물의 사각형이 겹치는지 확인합니다.
     const playerHitbox = {
-      x: playerX,
-      y: playerY,
-      width: playerWidth,
-      height: playerHeight,
+      x: playerX + playerWidth / 2 - playerBounds.width / 2,
+      y: playerY + playerHeight / 2 - playerBounds.height / 2,
+      width: playerBounds.width,
+      height: playerBounds.height,
     };
     const isColliding = obstacles.some(
       (obstacle) =>
@@ -439,6 +474,7 @@ function updateGame(deltaTime) {
       playerOffsetY = 0;
       playerX = initialPlayerX;
       playerY = initialPlayerY;
+      targetPlayerRotation = 0;
       if (lives === 0) {
         gameState = "gameover";
       }
@@ -460,7 +496,7 @@ function updateGame(deltaTime) {
     }
   }
 
-  return { roadHeight, destinationX, destinationY, playerX, playerY };
+  return { roadHeight, destinationX, destinationY, playerX, playerY, playerRotation };
 }
 
 function drawCenteredText(context, text, y, font) {
@@ -496,7 +532,14 @@ function drawGameOverOverlay() {
   ctx.textBaseline = "alphabetic";
 }
 
-function drawGameScene({ roadHeight, destinationX, destinationY, playerX, playerY }) {
+function drawGameScene({
+  roadHeight,
+  destinationX,
+  destinationY,
+  playerX,
+  playerY,
+  playerRotation,
+}) {
   drawBackground(ctx, canvas);
 
   // 화면 왼쪽 위에 남은 목숨을 흰 글씨로 표시합니다.
@@ -522,16 +565,32 @@ function drawGameScene({ roadHeight, destinationX, destinationY, playerX, player
   }
 
   // 화면 아래 가운데에 파란색 플레이어 자동차를 그립니다.
+  ctx.save();
+  ctx.translate(playerX + playerWidth / 2, playerY + playerHeight / 2);
+  ctx.rotate(playerRotation);
   if (carBlueImageLoaded) {
-    ctx.drawImage(carBlueImage, playerX, playerY, playerWidth, playerHeight);
+    ctx.drawImage(
+      carBlueImage,
+      -playerWidth / 2,
+      -playerHeight / 2,
+      playerWidth,
+      playerHeight,
+    );
   } else {
     ctx.fillStyle = "yellow";
-    ctx.fillRect(playerX, playerY, playerWidth, playerHeight);
+    ctx.fillRect(-playerWidth / 2, -playerHeight / 2, playerWidth, playerHeight);
   }
+  ctx.restore();
   if (showHitbox) {
+    const playerBounds = getPlayerBounds(playerRotation);
     ctx.strokeStyle = "red";
     ctx.lineWidth = 2;
-    ctx.strokeRect(playerX, playerY, playerWidth, playerHeight);
+    ctx.strokeRect(
+      playerX + playerWidth / 2 - playerBounds.width / 2,
+      playerY + playerHeight / 2 - playerBounds.height / 2,
+      playerBounds.width,
+      playerBounds.height,
+    );
   }
 
   // 화면 위 가운데에 도착 깃발을 그립니다.
